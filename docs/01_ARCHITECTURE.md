@@ -1,37 +1,33 @@
 ---
 doc_id: todo-doc-01-architecture
-title: Архитектура приложения и инварианты
+title: Архитектура приложения (SRP) и инварианты
 domain: architecture
-tags: [architecture, state, dom, reconciliation, editing, xss, file-protocol]
-source_files: [index.html, js/app.js, js/storage.js, js/shader-bg.js]
+tags: [architecture, srp, state, dom, reconciliation, editing, xss, file-protocol]
+source_files: [index.html, js/storage.js, js/store.js, js/morph.js, js/renderer.js, js/shader-bg.js, js/app.js]
 last_updated: 2026-12-03
 ---
 
-# Архитектура приложения «Список задач»
+# Архитектура приложения «Список задач» (SRP)
 
-## Порядок загрузки и изоляция модулей
-В `index.html` скрипты подключаются с атрибутом `defer` без `type="module"`:
-1. `js/storage.js` — регистрирует `window.TodoStorage`.
-2. `js/shader-bg.js` — инициализирует WebGL-канвас и регистрирует `window.TodoShaderBg`.
-3. `js/app.js` — связывает DOM, `TodoStorage` и `TodoShaderBg`, запускает начальный рендер.
+## Принцип единственной ответственности (Single Responsibility Principle)
+Кодовая база разделена на компактные изолированные модули:
+1. `js/storage.js` (`window.TodoStorage`) — чтение, запись и валидация данных в `localStorage`.
+2. `js/store.js` (`window.TodoStore`) — состояние приложения, доменные операции CRUD, фильтры, статистика. Не обращается к DOM.
+3. `js/morph.js` (`window.TodoMorph`) — FLIP-анимация изменения высоты `.list-container` и учёт `prefers-reduced-motion`.
+4. `js/renderer.js` (`window.TodoRenderer`) — создание DOM-элементов, точечная реконсиляция списка, обновление тулбара и скользящего индикатора.
+5. `js/shader-bg.js` (`window.TodoShaderBg`) — рендеринг фонового WebGL-шейдера.
+6. `js/app.js` — координатор: связывает модули, навешивает делегированные обработчики событий и управляет фокусом.
 
-### Почему не используются ES-модули (`type="module"`)
-Браузеры блокируют загрузку ES-модулей по протоколу `file://` из-за политики CORS. Использование классических IIFE с `defer` гарантирует работу приложения как на GitHub Pages (`https://`), так и при прямом открытии `index.html` с диска.
+### Совместимость с протоколом `file://`
+Скрипты подключаются через `<script defer>` без `type="module"`, а стили — через `<link rel="stylesheet">` в порядке каскада. Это исключает ошибки CORS при открытии `index.html` с локального диска и убирает лишние каскадные задержки `@import`.
 
-## Поток данных (State-driven UI) и точечная реконсиляция DOM
-Единым источником истины выступает объект `state` внутри `js/app.js`:
-- `state.tasks` — массив задач в актуальном порядке (новые задачи добавляются в начало через `unshift`).
-- `state.filter` — текущий фильтр: `'all' | 'active' | 'completed'`.
-- `state.theme` — текущая тема: `'light' | 'dark'`.
-- `state.editingTaskId` — `id` задачи в режиме инлайн-редактирования или `null`.
-- `state.lastAddedTaskId` — `id` только что созданной задачи для одноразовой анимации `.is-entering`.
-
-При каждом изменении списка `reconcileList(visibleTasks)` обновляет DOM **без полной очистки `<ul>`**:
-1. Существующие `<li data-id="...">` сохраняются на месте и обновляются точечно (`syncTaskElement`).
-2. Анимация появления (`.is-entering`) применяется только к одной вновь созданной задаче и снимается по событию `animationend`, что полностью устраняет мерцание списка.
-3. Режим инлайн-редактирования (`populateEditMode`) переключается локально внутри одного `<li>` с поддержкой `Enter` (сохранить) и `Escape` (отменить).
+## Поток данных и точечная реконсиляция DOM
+Любое пользовательское действие обрабатывается в `js/app.js`:
+1. Мутация состояния и сохранение в `TodoStore` (`addTask`, `toggleTask`, `updateTaskText`, `deleteTask`, `clearCompleted`, `setFilter`).
+2. При изменении высоты или смене вкладки — оборачивание перерисовки в `morph.run(renderCurrentState, animateContent)`.
+3. Точечная реконсиляция `reconcileList()` в `js/renderer.js` переиспользует существующие `<li data-id="...">`, анимируя `.is-entering` только для новой задачи.
 
 ## Ключевые инварианты безопасности и надёжности
-- **Защита от XSS:** пользовательский текст задачи вставляется исключительно через `textSpan.textContent = task.text` или `input.value = task.text`. Использование `innerHTML` для данных пользователя запрещено.
-- **Делегирование событий:** обработчики `change`, `click`, `dblclick`, `submit`, `keydown`, `input` навешиваются один раз на `#todo-list` и `#filter-group`, что исключает утечки памяти.
-- **Уникальные идентификаторы:** `generateId()` использует `crypto.randomUUID()` с фоллбэком на `Date.now() + Math.random()`.
+- **Защита от XSS:** пользовательский текст задачи вставляется исключительно через `textSpan.textContent = task.text` или `input.value = task.text`. Использование `innerHTML` запрещено.
+- **Делегирование событий:** обработчики событий навешиваются один раз на `#todo-list` и `#filter-group`.
+- **Уникальные идентификаторы:** `generateId()` в `js/store.js` использует `crypto.randomUUID()` с фоллбэком на `Date.now() + Math.random()`.
