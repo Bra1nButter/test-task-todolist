@@ -11,12 +11,22 @@
     todoInput: document.getElementById('todo-input'),
     formFeedback: document.getElementById('form-feedback'),
     filterGroup: document.getElementById('filter-group'),
+    filterIndicator: document.getElementById('filter-indicator'),
     clearCompletedBtn: document.getElementById('clear-completed-btn'),
+    listContainer: document.getElementById('list-container'),
     todoList: document.getElementById('todo-list'),
     emptyState: document.getElementById('empty-state'),
     emptyTitle: document.getElementById('empty-title'),
     emptySubtitle: document.getElementById('empty-subtitle')
   };
+
+  const motionQuery = global.matchMedia ? global.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let morphTimeoutId = null;
+  let morphTransitionHandler = null;
+
+  function prefersReducedMotion() {
+    return Boolean(motionQuery && motionQuery.matches);
+  }
 
   function getInitialTheme() {
     const saved = Storage.loadTheme();
@@ -276,6 +286,22 @@
     return li;
   }
 
+  function updateFilterIndicator() {
+    if (!elements.filterIndicator || !elements.filterGroup) {
+      return;
+    }
+    const activeBtn = elements.filterGroup.querySelector('.filter-btn.is-active');
+    if (!activeBtn) {
+      return;
+    }
+
+    elements.filterIndicator.style.width = activeBtn.offsetWidth + 'px';
+    elements.filterIndicator.style.height = activeBtn.offsetHeight + 'px';
+    elements.filterIndicator.style.transform =
+      'translate3d(' + activeBtn.offsetLeft + 'px, ' + activeBtn.offsetTop + 'px, 0)';
+    elements.filterGroup.classList.add('has-indicator');
+  }
+
   function updateCountersAndToolbar() {
     const totalCount = state.tasks.length;
     const completedCount = state.tasks.filter(function (t) {
@@ -306,6 +332,7 @@
     });
 
     elements.clearCompletedBtn.hidden = completedCount === 0;
+    updateFilterIndicator();
   }
 
   function updateEmptyState(visibleTasks) {
@@ -382,12 +409,91 @@
     updateEmptyState(visibleTasks);
   }
 
-  function persistAndRender() {
+  function clearListMorph() {
+    if (morphTimeoutId !== null) {
+      global.clearTimeout(morphTimeoutId);
+      morphTimeoutId = null;
+    }
+    if (morphTransitionHandler && elements.listContainer) {
+      elements.listContainer.removeEventListener('transitionend', morphTransitionHandler);
+      morphTransitionHandler = null;
+    }
+    if (elements.listContainer) {
+      elements.listContainer.classList.remove('is-morphing');
+      elements.listContainer.style.height = '';
+      elements.listContainer.style.overflow = '';
+    }
+  }
+
+  function runWithHeightMorph(updateFn, animateContent) {
+    const container = elements.listContainer;
+    if (!container || prefersReducedMotion()) {
+      updateFn();
+      return;
+    }
+
+    const startHeight = container.getBoundingClientRect().height;
+    clearListMorph();
+
+    updateFn();
+
+    const endHeight = container.getBoundingClientRect().height;
+
+    if (animateContent) {
+      container.classList.remove('is-tab-entering');
+      void container.offsetWidth;
+      container.classList.add('is-tab-entering');
+      container.addEventListener(
+        'animationend',
+        function () {
+          container.classList.remove('is-tab-entering');
+        },
+        { once: true }
+      );
+    }
+
+    if (Math.abs(endHeight - startHeight) > 0.5) {
+      container.style.overflow = 'hidden';
+      container.style.height = startHeight + 'px';
+      void container.offsetHeight;
+
+      container.classList.add('is-morphing');
+      container.style.height = endHeight + 'px';
+
+      morphTransitionHandler = function (event) {
+        if (event.target === container && event.propertyName === 'height') {
+          clearListMorph();
+        }
+      };
+      container.addEventListener('transitionend', morphTransitionHandler);
+
+      morphTimeoutId = global.setTimeout(function () {
+        clearListMorph();
+      }, 260);
+    }
+  }
+
+  function persistAndRender(useHeightMorph) {
     const saved = Storage.saveTasks(state.tasks);
     if (!saved) {
       setFeedback('Не удалось сохранить изменения в память браузера.', true);
     }
-    render();
+    if (useHeightMorph) {
+      runWithHeightMorph(render, false);
+    } else {
+      render();
+    }
+  }
+
+  function switchFilter(nextFilter) {
+    if (state.filter === nextFilter) {
+      return;
+    }
+    runWithHeightMorph(function () {
+      state.editingTaskId = null;
+      state.filter = nextFilter;
+      render();
+    }, true);
   }
 
   function findItemElementById(taskId) {
@@ -443,18 +549,23 @@
     elements.todoInput.value = '';
     setFeedback('', false);
 
-    if (state.filter === 'completed') {
+    const switchedTab = state.filter === 'completed';
+    if (switchedTab) {
       state.filter = 'all';
     }
 
-    persistAndRender();
+    const saved = Storage.saveTasks(state.tasks);
+    if (!saved) {
+      setFeedback('Не удалось сохранить изменения в память браузера.', true);
+    }
+    runWithHeightMorph(render, switchedTab);
     elements.todoInput.focus();
   }
 
   function startEditing(taskId) {
     state.editingTaskId = taskId;
     setFeedback('', false);
-    render();
+    runWithHeightMorph(render, false);
     focusEditInput(taskId);
   }
 
@@ -462,7 +573,7 @@
     const previousId = state.editingTaskId;
     state.editingTaskId = null;
     setFeedback('', false);
-    render();
+    runWithHeightMorph(render, false);
     if (restoreFocus && previousId) {
       focusEditButton(previousId);
     }
@@ -510,7 +621,7 @@
 
     state.editingTaskId = null;
     setFeedback('', false);
-    persistAndRender();
+    persistAndRender(true);
     focusEditButton(taskId);
   }
 
@@ -527,7 +638,7 @@
       };
     });
 
-    persistAndRender();
+    persistAndRender(state.filter !== 'all');
   }
 
   function deleteTask(taskId) {
@@ -539,7 +650,7 @@
       return task.id !== taskId;
     });
 
-    persistAndRender();
+    persistAndRender(true);
   }
 
   function clearCompletedTasks() {
@@ -548,7 +659,7 @@
       return !task.completed;
     });
 
-    persistAndRender();
+    persistAndRender(true);
   }
 
   // Event Listeners
@@ -573,9 +684,7 @@
     if (!button || !button.dataset.filter) {
       return;
     }
-    state.editingTaskId = null;
-    state.filter = button.dataset.filter;
-    render();
+    switchFilter(button.dataset.filter);
   });
 
   elements.clearCompletedBtn.addEventListener('click', function () {
@@ -655,7 +764,12 @@
     }
   });
 
+  global.addEventListener('resize', updateFilterIndicator);
+
   // Initial Boot
   applyTheme(state.theme, false);
   render();
+  global.requestAnimationFrame(function () {
+    elements.filterGroup.classList.add('is-indicator-ready');
+  });
 })(window);

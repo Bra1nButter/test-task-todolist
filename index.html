@@ -72,6 +72,7 @@
 
       <div class="toolbar" aria-label="Фильтры и действия со списком">
         <div id="filter-group" class="filter-group" role="group" aria-label="Фильтр задач">
+          <span id="filter-indicator" class="filter-indicator" aria-hidden="true"></span>
           <button type="button" class="filter-btn is-active" data-filter="all" aria-pressed="true">
             <span>Все</span>
             <span class="filter-count" data-count-for="all">0</span>
@@ -91,7 +92,7 @@
         </button>
       </div>
 
-      <div class="list-container">
+      <div id="list-container" class="list-container">
         <ul id="todo-list" class="todo-list" aria-label="Задачи"></ul>
 
         <div id="empty-state" class="empty-state" hidden>

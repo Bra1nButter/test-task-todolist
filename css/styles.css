@@ -30,6 +30,7 @@
   --radius-md: 14px;
   --radius-sm: 10px;
   --transition-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-morph: 210ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html[data-theme="dark"] {
@@ -92,7 +93,7 @@ html.no-webgl .shader-bg {
   display: none;
 }
 
-/* Shell & Card Layout */
+/* Shell & Card Layout (Top-Anchored: never jumps vertically as list grows) */
 .app-shell {
   position: relative;
   z-index: 1;
@@ -103,15 +104,14 @@ html.no-webgl .shader-bg {
   padding:
     max(20px, env(safe-area-inset-top))
     max(16px, env(safe-area-inset-right))
-    max(24px, env(safe-area-inset-bottom))
+    max(28px, env(safe-area-inset-bottom))
     max(16px, env(safe-area-inset-left));
 }
 
-@media (min-height: 700px) and (min-width: 560px) {
+@media (min-width: 560px) and (min-height: 640px) {
   .app-shell {
-    align-items: center;
-    padding-top: 32px;
-    padding-bottom: 32px;
+    padding-top: clamp(44px, 9dvh, 88px);
+    padding-bottom: 40px;
   }
 }
 
@@ -312,12 +312,38 @@ html[data-theme="dark"] .icon-moon {
 }
 
 .filter-group {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
+.filter-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.filter-group.has-indicator .filter-indicator {
+  opacity: 1;
+}
+
+.filter-group.is-indicator-ready .filter-indicator {
+  transition:
+    transform var(--transition-morph),
+    width var(--transition-morph),
+    height var(--transition-morph),
+    opacity 120ms ease;
+}
+
 .filter-btn {
+  position: relative;
+  z-index: 1;
   min-height: 36px;
   padding: 6px 11px;
   border: 1px solid transparent;
@@ -334,7 +360,7 @@ html[data-theme="dark"] .icon-moon {
   transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
-.filter-btn:hover {
+.filter-btn:hover:not(.is-active) {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
@@ -344,6 +370,10 @@ html[data-theme="dark"] .icon-moon {
   color: var(--accent);
   border-color: transparent;
   font-weight: 600;
+}
+
+.filter-group.has-indicator .filter-btn.is-active {
+  background: transparent;
 }
 
 .filter-btn:focus-visible {
@@ -357,6 +387,7 @@ html[data-theme="dark"] .icon-moon {
   border-radius: 999px;
   background: var(--surface-elevated);
   color: var(--text-secondary);
+  transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
 .filter-btn.is-active .filter-count {
@@ -388,6 +419,31 @@ html[data-theme="dark"] .icon-moon {
   outline-offset: 2px;
 }
 
+/* List Container & Fast Morph Animations */
+.list-container {
+  position: relative;
+}
+
+.list-container.is-morphing {
+  transition: height var(--transition-morph);
+  will-change: height;
+}
+
+.list-container.is-tab-entering {
+  animation: tabContentMorph 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes tabContentMorph {
+  from {
+    opacity: 0.28;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* Task List */
 .todo-list {
   list-style: none;
@@ -410,7 +466,7 @@ html[data-theme="dark"] .icon-moon {
 }
 
 .todo-item.is-entering {
-  animation: itemEnter 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: itemEnter 210ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes itemEnter {
